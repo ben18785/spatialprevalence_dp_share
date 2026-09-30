@@ -8,7 +8,7 @@ This repository contains the R code accompanying the paper:
 
 ## Overview
 
-We apply a Bayesian nonparametric framework — specifically Dirichlet Process Mixture Models (DPMMs) — to cluster lower-tier local authorities (LTLAs) in England by their weekly SARS-CoV-2 prevalence trends, without pre-specifying the number of clusters. Clustering is performed independently for each month from October 2020 to February 2022. We then use linear regression to quantify how mobility, spatial proximity, and demographic factors predict which pairs of LTLAs co-cluster.
+We apply a Bayesian nonparametric framework — specifically Dirichlet Process Mixture Models (DPMMs) — to cluster lower-tier local authorities (LTLAs) in England by their weekly SARS-CoV-2 prevalence trends, without pre-specifying the number of clusters. Clustering is performed independently for each month from October 2020 to February 2022. We then use linear regression to quantify how mobility, spatial proximity, and demographic factors predict which pairs of LTLAs co-cluster. As a sensitivity analysis, we compare this with more flexible models (a GAM and a random forest), which are evaluated out of sample.
 
 ## Repository structure
 
@@ -32,7 +32,9 @@ spatialprevalence_dp_share/
     ├── run_plot_R2.R
     ├── sensitivity_alpha.R    # Sensitivity to concentration parameter α
     ├── sensitivity_sigma.R    # Sensitivity to likelihood covariance σ
-    └── sensitivity_all_chains.R
+    ├── sensitivity_all_chains.R
+    ├── sensitivity_ml.R       # GAM and random forest sensitivity analysis of co-clustering drivers
+    └── plot_sensitivity_ml.R  # Figures for the ML sensitivity analysis
 ```
 
 ## Data
@@ -75,6 +77,48 @@ src/R/sensitivity_sigma.R   # varying σ ∈ {1e-4, 1e-5, 1e-6}
 src/R/sensitivity_all_chains.R   # number of clusters across MCMC chains for all months
 ```
 
+### 6. Machine learning sensitivity analysis (co-clustering drivers)
+
+> **Preliminary.** The mobility data in this repository is synthetic, so results from this step are not yet valid for the paper: mobility effects are meaningless, and the other covariates' results may change once real mobility data is used. Every figure carries a red "PRELIMINARY - DO NOT USE" banner until the analysis is re-run with the real O2 mobility data.
+
+This checks whether the linear regression in step 4 misses nonlinear or interacting effects. For each month with at least four clusters (October 2020 – February 2022, as in Fig. 4), it compares three models of the co-clustering probability, all using the same covariates and LTLA pairs:
+
+- **Linear**: the model used in the paper
+- **GAM**: `mgcv::bam` with a quasibinomial logit link, which handles exact 0s and 1s, with smooth terms for each covariate and a distance × between-LTLA mobility interaction
+- **Random forest**: `ranger`, with `min.node.size` and `mtry` tuned by node-blocked cross-validation
+
+```r
+source("src/R/sensitivity_ml.R")       # fits the models, writes CSVs, then makes the figures
+source("src/R/plot_sensitivity_ml.R")  # regenerates the figures from the saved CSVs only
+```
+
+**Cross-validation.** Each LTLA appears in ~308 pairs, so splitting pairs at random leaks LTLA identity into the test set and inflates R². The main results therefore use *node-blocked* cross-validation: LTLAs are split into 5 folds, the test set holds pairs with both LTLAs in the held-out fold, and training uses pairs with neither. This is repeated over 3 fold assignments. Random-pair CV is also reported, only to show how much leakage inflates R².
+
+We also tried holding out contiguous spatial blocks of LTLAs, but decided not to use it. Held-out regions differ in their average co-clustering, which depends on which LTLAs share the dominant cluster that month, and no pairwise covariate can predict that. The spatial-block error therefore mostly measured these regional level shifts rather than whether the covariate effects generalise.
+
+**Inputs.** The script reads the following:
+- `prob_clustertrend_assignment_<month>.rds` from step 2, in `data/processed/` by default; set the `PROB_DIR` environment variable to read them from elsewhere
+- `data/processed/distance_between_ltlas.rds` and `data/processed/is_neighbours_ltlas.rds`, created by `create_distance_between_ltlas()` in `src/R/functions/function_create_distance_between_ltlas_and_neighbours.R`
+- the covariates and processed mobility data used in step 4
+
+**Outputs** (in `outputs/ml/`):
+
+| File | Contents |
+|------|----------|
+| `ml_model_fit.csv`, `ml_model_fit_summary.csv`, `ml_r2.png` | In-sample and cross-validated R² for each month, model and CV scheme |
+| `ml_permutation_importance.csv`, `ml_permutation_importance_summary.csv`, `ml_importance_node.png` | Drop in out-of-sample R² when each covariate is permuted in the held-out pairs. Distance, shared boundary and between-LTLA mobility are also permuted together, because they are strongly correlated. The figure follows the style of Fig. 4 |
+| `ml_ale.csv`, `ml_ale_<covariate>.png` | Accumulated local effects (the shape of each covariate's effect), which remain valid when covariates are correlated |
+| `ml_effect_direction.csv` | Whether each flexible model's effect has the same sign as the linear coefficient |
+| `ml_rf_tuning.csv` | Random forest tuning grid and its cross-validated R² |
+
+**Running with the real mobility data.** Replace the processed mobility files in `data/processed/covariates/`, then run:
+
+```bash
+PROB_DIR=data/processed MOBILITY_SYNTHETIC=FALSE Rscript src/R/sensitivity_ml.R
+```
+
+Only set `MOBILITY_SYNTHETIC=FALSE` for a run that uses the real mobility data: it removes the preliminary banner from the figures.
+
 ## Key model settings
 
 | Parameter | Value | Description |
@@ -91,6 +135,12 @@ R packages: `tidyverse`, `lubridate`, `sf`, `ggplot2`, `reshape2`, `MASS`. Insta
 
 ```r
 install.packages(c("tidyverse", "lubridate", "sf", "ggplot2", "reshape2", "MASS"))
+```
+
+The machine learning sensitivity analysis (step 6) also needs `mgcv`, `ranger` and `readxl`:
+
+```r
+install.packages(c("mgcv", "ranger", "readxl"))
 ```
 
 ## Citation
