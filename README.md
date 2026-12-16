@@ -94,47 +94,56 @@ src/R/sensitivity_sigma.R   # varying σ ∈ {1e-4, 1e-5, 1e-6}
 src/R/sensitivity_all_chains.R   # number of clusters across MCMC chains for all months
 ```
 
-### 6. Machine learning sensitivity analysis (co-clustering drivers)
+### 6. Random forest analysis of co-clustering drivers (Figs. 4 and 5)
 
-> **Preliminary.** The mobility data in this repository is synthetic, so results from this step are not yet valid for the paper: mobility effects are meaningless, and the other covariates' results may change once real mobility data is used. Every figure carries a red "PRELIMINARY - DO NOT USE" banner until the analysis is re-run with the real O2 mobility data.
+This step produces Figs. 4 and 5 of the paper and the related appendix figures. For each month with at least four clusters (October 2020 – February 2022), it models the probability that two LTLAs are in the same cluster with three models, all using the same covariates and LTLA pairs:
 
-This checks whether the linear regression in step 4 misses nonlinear or interacting effects. For each month with at least four clusters (October 2020 – February 2022, as in Fig. 4), it compares three models of the co-clustering probability, all using the same covariates and LTLA pairs:
-
-- **Linear**: the model used in the paper
-- **GAM**: `mgcv::bam` with a quasibinomial logit link, which handles exact 0s and 1s, with smooth terms for each covariate and a distance × between-LTLA mobility interaction
-- **Random forest**: `ranger`, with `min.node.size` and `mtry` tuned by node-blocked cross-validation
+- **Linear regression**: as in step 4
+- **GAM**: `mgcv::bam` with a quasibinomial logit link, which handles exact 0s and 1s, with smooth terms for each covariate and a distance × between-LTLA mobility interaction. This is used only in the comparison of predictive performance.
+- **Random forest**: `ranger`, with `min.node.size` (10, 100, 500 or 2000) and `mtry` (2 or 4) tuned for each month by node-blocked cross-validation, on a fold assignment not used for evaluation
 
 ```r
 source("src/R/sensitivity_ml.R")       # fits the models, writes CSVs, then makes the figures
 source("src/R/plot_sensitivity_ml.R")  # regenerates the figures from the saved CSVs only
 ```
 
-**Cross-validation.** Each LTLA appears in ~308 pairs, so splitting pairs at random leaks LTLA identity into the test set and inflates R². The main results therefore use *node-blocked* cross-validation: LTLAs are split into 5 folds, the test set holds pairs with both LTLAs in the held-out fold, and training uses pairs with neither. This is repeated over 3 fold assignments. Random-pair CV is also reported, only to show how much leakage inflates R².
+**Cross-validation.** Each LTLA appears in ~308 pairs, so splitting pairs at random leaks LTLA identity into the test set and inflates R². The results therefore use *node-blocked* cross-validation: LTLAs are split into 5 folds, the test set holds pairs with both LTLAs in the held-out fold, and training uses pairs with neither. This is repeated over 10 fold assignments, and each month has its own seed. Random-pair CV is also reported, only to show how much leakage inflates R².
 
 We also tried holding out contiguous spatial blocks of LTLAs, but decided not to use it. Held-out regions differ in their average co-clustering, which depends on which LTLAs share the dominant cluster that month, and no pairwise covariate can predict that. The spatial-block error therefore mostly measured these regional level shifts rather than whether the covariate effects generalise.
 
-**Inputs.** The script reads the following:
-- `prob_clustertrend_assignment_<month>.rds` from step 2, in `data/processed/` by default; set the `PROB_DIR` environment variable to read them from elsewhere
-- `data/processed/distance_between_ltlas.rds` and `data/processed/is_neighbours_ltlas.rds`, created by `create_distance_between_ltlas()` in `src/R/functions/function_create_distance_between_ltlas_and_neighbours.R`
-- the covariates and processed mobility data used in step 4
+**Importance and effects.** Covariate importance is *drop-column* importance: the decrease in out-of-sample R² when a covariate is removed and the model refitted on the same folds (random forest and linear regression). The direction and shape of each covariate's association are shown with accumulated local effects (ALE) for the random forest and the linear regression.
 
-**Outputs** (in `outputs/ml/`):
+**Inputs.** The script reads the following:
+- `prob_clustertrend_assignment_<month>.rds` from the co-clustering workflow (see step 2), in `data/processed/` by default; set `PROB_DIR` to read them from elsewhere
+- `data/processed/distance_between_ltlas.rds` and `data/processed/is_neighbours_ltlas.rds`, created by `create_distance_between_ltlas()` in `src/R/functions/function_create_distance_between_ltlas_and_neighbours.R`
+- the covariates used in step 4, and processed mobility data from `MOBILITY_DIR` (default `data/processed/covariates`, the synthetic data)
+
+**Outputs** (in `OUT_DIR`, default `outputs/ml/`):
 
 | File | Contents |
 |------|----------|
-| `ml_model_fit.csv`, `ml_model_fit_summary.csv`, `ml_r2.png` | In-sample and cross-validated R² for each month, model and CV scheme |
-| `ml_permutation_importance.csv`, `ml_permutation_importance_summary.csv`, `ml_importance_node.png` | Drop in out-of-sample R² when each covariate is permuted in the held-out pairs. Distance, shared boundary and between-LTLA mobility are also permuted together, because they are strongly correlated. The figure follows the style of Fig. 4 |
-| `ml_ale.csv`, `ml_ale_<covariate>.png` | Accumulated local effects (the shape of each covariate's effect), which remain valid when covariates are correlated |
-| `ml_effect_direction.csv` | Whether each flexible model's effect has the same sign as the linear coefficient |
+| `fig4_rf_importance.{png,pdf}` | Fig. 4: random forest drop-column importance by month |
+| `fig5_effects_<month>.{png,pdf}` | Fig. 5: random forest and linear ALE in one month (`FIG5_MONTH`, default `12-2021`) |
+| `figS_r2_models.{png,pdf}` | Appendix: out-of-sample R² of the three models |
+| `figS_ale_<covariate>.{png,pdf}` | Appendix: random forest and linear ALE for one covariate in every month |
+| `ml_model_fit.csv`, `ml_model_fit_summary.csv` | In-sample and cross-validated R² for each month, model and CV scheme |
+| `ml_dropcolumn_importance.csv`, `ml_dropcolumn_importance_summary.csv` | Drop-column importance for the random forest and linear regression |
+| `ml_ale.csv`, `ml_effect_direction.csv` | ALE curves, and whether the random forest's effect has the same sign as the linear coefficient |
 | `ml_rf_tuning.csv` | Random forest tuning grid and its cross-validated R² |
 
-**Running with the real mobility data.** Replace the processed mobility files in `data/processed/covariates/`, then run:
+With the synthetic mobility data in this repository, every figure carries a red "PRELIMINARY - DO NOT USE" banner, because mobility effects are meaningless and the other results may change.
+
+**Running with the real mobility data.** The real O2 data are licensed and gitignored. Process them into a separate, gitignored folder, then run with `MOBILITY_SYNTHETIC=FALSE`, which removes the banner:
 
 ```bash
-PROB_DIR=data/processed MOBILITY_SYNTHETIC=FALSE Rscript src/R/sensitivity_ml.R
+Rscript -e 'library(tidyverse); library(lubridate); library(readxl);
+  source("src/R/functions/function_create_monthly_mobility.R");
+  create_monthly_mobility("data/raw/covariates/mobility_lad_weekly.csv", out_dir = "data/processed/covariates_real")'
+MOBILITY_DIR=data/processed/covariates_real OUT_DIR=outputs/ml_real MOBILITY_SYNTHETIC=FALSE \
+  Rscript src/R/sensitivity_ml.R
 ```
 
-Only set `MOBILITY_SYNTHETIC=FALSE` for a run that uses the real mobility data: it removes the preliminary banner from the figures.
+`create_monthly_mobility()` adds LTLA pairs with no recorded trips as zero trips. The Isles of Scilly (E06000053) has no mobility data and is excluded wherever mobility is used. The full run takes about an hour on a laptop.
 
 ## Key model settings
 
