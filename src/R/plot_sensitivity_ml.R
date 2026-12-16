@@ -157,7 +157,7 @@ p_r2 <- ggplot(r2_node, aes(x = month, y = r2_mean, colour = model)) +
   geom_errorbar(aes(ymin = r2_mean - r2_sd, ymax = r2_mean + r2_sd),
                 position = position_dodge(width = 0.5), width = 0.3) +
   scale_colour_manual(values = setNames(model_colours, model_labels)) +
-  labs(x = "Date", y = "Out-of-sample R squared (node-blocked cross-validation)",
+  labs(x = "Date", y = "Out-of-sample R squared",
        subtitle = synthetic_warning) +
   month_break(r2_node) +
   fig4_theme +
