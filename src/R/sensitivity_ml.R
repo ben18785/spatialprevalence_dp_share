@@ -24,7 +24,10 @@ source("src/R/functions/function_create_imd_ltla.R")
 
 # Directory holding prob_clustertrend_assignment_<mmyy>.rds (from create_clustertrends.R)
 prob_dir <- Sys.getenv("PROB_DIR", "data/processed")
-out_dir <- "outputs/ml"
+# Directory holding ltla_monthly_mobility_processed_{within,between}.rds; the default
+# is the synthetic data shipped with the repository
+mobility_dir <- Sys.getenv("MOBILITY_DIR", "data/processed/covariates")
+out_dir <- Sys.getenv("OUT_DIR", "outputs/ml")
 dir.create(out_dir, showWarnings = FALSE, recursive = TRUE)
 
 # Months used in the paper's regression analysis (at least four clusters)
@@ -59,8 +62,8 @@ pop_density <- create_pop_density_ltla("data/raw/covariates/ukpopestimatesmid202
 imd <- create_imd_ltla("data/raw/covariates/File_10_-_IoD2019_Local_Authority_District_Summaries__lower-tier__.xlsx")
 dist <- readRDS("data/processed/distance_between_ltlas.rds")
 is_neighbour <- readRDS("data/processed/is_neighbours_ltlas.rds")
-mob_within_all <- readRDS("data/processed/covariates/ltla_monthly_mobility_processed_within.rds")
-mob_between_all <- readRDS("data/processed/covariates/ltla_monthly_mobility_processed_between.rds")
+mob_within_all <- readRDS(file.path(mobility_dir, "ltla_monthly_mobility_processed_within.rds"))
+mob_between_all <- readRDS(file.path(mobility_dir, "ltla_monthly_mobility_processed_between.rds"))
 
 build_pair_data <- function(mmyy_input){
   prob <- readRDS(file.path(prob_dir, paste0("prob_clustertrend_assignment_", mmyy_input, ".rds"))) %>%

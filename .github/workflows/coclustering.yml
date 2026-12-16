@@ -1,0 +1,71 @@
+# Runs the Dirichlet process clustering MCMC (4 chains x 10,000 iterations) for
+# each month used in the co-clustering analysis, then combines the chains into
+# co-clustering probabilities. Uses only the public prevalence data.
+#
+# Output: an artifact "coclustering-probabilities" containing, for each month,
+# prob_clustertrend_assignment_<m-yyyy>.rds and
+# all_chains_all_clustertrend_assignment_<m-yyyy>.rds. Download it into
+# data/processed/ with:
+#   gh run download <run-id> -n coclustering-probabilities -D data/processed
+name: Co-clustering MCMC
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - .github/workflows/coclustering.yml
+      - src/R/run_coclustering_chain.R
+      - src/R/combine_coclustering_chains.R
+      - src/R/functions/function_dp_gibbs_multivariate.R
+      - src/R/functions/function_utility.R
+      - data/raw/ltla_in_region_debiased_prev.csv
+
+env:
+  MAX_ITERS: 10000
+
+jobs:
+  chain:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        month: ["2020-10", "2020-11", "2020-12", "2021-01", "2021-12", "2022-01", "2022-02"]
+        chain: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+      - name: Install R packages
+        run: Rscript -e 'install.packages(c("dplyr", "tidyr", "mvtnorm"))'
+      - name: Run chain
+        run: Rscript src/R/run_coclustering_chain.R ${{ matrix.month }} ${{ matrix.chain }} $MAX_ITERS chains
+      - uses: actions/upload-artifact@v4
+        with:
+          name: chain-${{ matrix.month }}-${{ matrix.chain }}
+          path: chains/
+          retention-days: 90
+
+  combine:
+    needs: chain
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+      - name: Install R packages
+        run: Rscript -e 'install.packages(c("dplyr", "tidyr", "tibble"))'
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: chain-*
+          path: chains
+          merge-multiple: true
+      - name: Combine chains
+        run: Rscript src/R/combine_coclustering_chains.R chains coclustering
+      - uses: actions/upload-artifact@v4
+        with:
+          name: coclustering-probabilities
+          path: coclustering/
+          retention-days: 90

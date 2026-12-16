@@ -8,3 +8,9 @@
 *.pdf
 *.png
 *.svg
+
+# Real O2 mobility data (licensed; must not be committed)
+data/raw/covariates/mobility_lad_weekly.csv
+data/processed/covariates_real/
+# ML results with real mobility (contain mobility quantiles; check the O2 licence before sharing)
+outputs/ml_real/

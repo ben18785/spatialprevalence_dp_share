@@ -22,6 +22,8 @@ spatialprevalence_dp_share/
     ├── functions/             # Core functions (DP Gibbs sampler, plotting, etc.)
     ├── run_clustertrends.R    # Main script: run clustering for all months
     ├── create_clustertrends.R # Creates cluster assignments via MCMC
+    ├── run_coclustering_chain.R       # One MCMC chain for one month (run on GitHub Actions)
+    ├── combine_coclustering_chains.R  # Combines chains into co-clustering probabilities
     ├── create_select_processed_data.R  # Processes raw covariate data
     ├── do_epianalysis.R       # Linear regression analysis of co-clustering drivers
     ├── run_and_plot_epianalysis.R
@@ -59,6 +61,21 @@ source("src/R/create_select_processed_data.R")
 source("src/R/run_clustertrends.R")
 ```
 This runs the Gibbs sampler with 4 chains × 2000 iterations per month, saves MCMC outputs to `data/processed/`, and saves cluster map and trend plots to `outputs/`.
+
+#### Co-clustering probabilities for the regression analyses (GitHub Actions)
+
+The co-clustering probabilities used in the regression and machine learning analyses (steps 4 and 6) are generated with 4 chains × 10,000 iterations per month, as described in the paper. These runs take a few hours per chain, so they run in parallel on GitHub Actions, using only the public prevalence data:
+
+- `.github/workflows/coclustering.yml` runs one job per month and chain for the seven months analysed (October 2020 – January 2021 and December 2021 – February 2022). Each job calls `src/R/run_coclustering_chain.R`. The workflow runs whenever that file, the sampler or the workflow changes, and it can also be started by hand from the Actions tab.
+- A final job combines the chains with `src/R/combine_coclustering_chains.R`. It pools the second half of each chain and writes `prob_clustertrend_assignment_<m-yyyy>.rds` and `all_chains_all_clustertrend_assignment_<m-yyyy>.rds` for each month.
+
+To use the results, download the `coclustering-probabilities` artifact from the workflow run into `data/processed/`:
+
+```bash
+gh run download <run-id> -n coclustering-probabilities -D data/processed
+```
+
+Each chain's seed depends only on its month and chain number, so any chain can be rerun on its own, e.g. `Rscript src/R/run_coclustering_chain.R 2020-12 1 10000 chains`. Chain 1 starts with every LTLA in its own cluster, and chains 2–4 start from a random number of clusters, as in `create_clustertrends.R`.
 
 ### 3. Posterior predictive checks
 ```r

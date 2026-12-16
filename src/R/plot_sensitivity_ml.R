@@ -6,7 +6,7 @@
 # has been run with the real O2 mobility data.
 library(tidyverse)
 
-out_dir <- "outputs/ml"
+out_dir <- Sys.getenv("OUT_DIR", "outputs/ml")
 mobility_synthetic <- as.logical(Sys.getenv("MOBILITY_SYNTHETIC", "TRUE"))
 
 synthetic_warning <- if(mobility_synthetic){

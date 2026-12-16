@@ -1,5 +1,8 @@
-create_monthly_mobility <- function(filename){
-  mob <- read.csv("data/raw/covariates/mobility_lad_weekly.csv")
+# out_dir: the default holds the synthetic data shipped with the repository; write
+# processed real mobility data elsewhere (e.g. data/processed/covariates_real, gitignored)
+create_monthly_mobility <- function(filename = "data/raw/covariates/mobility_lad_weekly.csv",
+                                    out_dir = "data/processed/covariates"){
+  mob <- read.csv(filename)
 
   monthly_mob <- mob %>%
     mutate(week_date = as.Date(week_date, "%Y-%m-%d"),
@@ -44,6 +47,7 @@ create_monthly_mobility <- function(filename){
   monthly_mob_between <- monthly_mob1 %>%
     filter(type_within == 0)
   
-  saveRDS(monthly_mob_within, file = "data/processed/covariates/ltla_monthly_mobility_processed_within.rds")
-  saveRDS(monthly_mob_between, file = "data/processed/covariates/ltla_monthly_mobility_processed_between.rds")
+  dir.create(out_dir, showWarnings = FALSE, recursive = TRUE)
+  saveRDS(monthly_mob_within, file = file.path(out_dir, "ltla_monthly_mobility_processed_within.rds"))
+  saveRDS(monthly_mob_between, file = file.path(out_dir, "ltla_monthly_mobility_processed_between.rds"))
 }
