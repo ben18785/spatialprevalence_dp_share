@@ -9,8 +9,16 @@ create_monthly_mobility <- function(filename = "data/raw/covariates/mobility_lad
            mmyy = paste0(month(week_date), "-", year(week_date))) %>%
     group_by(mmyy, start_lad, end_lad, type) %>%
     summarise(trips = sum(trips, na.rm = TRUE)) %>%
-    ungroup() 
-  
+    ungroup()
+
+  # The O2 matrices cover all pairs of LTLAs, but pairs with no trips have no rows
+  # in the data, so add them with zero trips (in each direction, before the two
+  # directions are averaged). LTLAs with no rows at all (the Isles of Scilly) have
+  # no mobility data and are not added.
+  monthly_mob <- monthly_mob %>%
+    complete(mmyy, start_lad, end_lad, fill = list(trips = 0)) %>%
+    mutate(type = ifelse(start_lad == end_lad, "within", "between"))
+
   # Add columns about population size of LTLAs
   pop <- read_excel("data/raw/covariates/ukpopestimatesmid2020on2021geography.xls", 
                     sheet = "MYE2 - Persons", skip = 7) %>%
