@@ -11,8 +11,14 @@
 #     NEITHER LTLA in it
 #   - random pairs: a random split over pairs, which leaks LTLA identity (each
 #     LTLA appears in ~308 pairs); reported only to show how much that inflates R squared
-# Each scheme is repeated with different fold assignments. The random forest's
-# hyperparameters are chosen by node-blocked CV on a separate fold assignment.
+# Node-blocked CV is repeated over n_repeats fold assignments (one random-pair
+# assignment). The random forest's hyperparameters are chosen by node-blocked CV on
+# a separate fold assignment.
+#
+# Covariate importance (random forest and linear model) is drop-column importance:
+# the decrease in node-blocked out-of-sample R squared when a covariate is removed
+# and the model refitted on the same folds. Effects are summarised with accumulated
+# local effects (ALE) for the random forest and the linear model.
 library(tidyverse)
 library(lubridate)
 library(readxl)
@@ -33,18 +39,15 @@ dir.create(out_dir, showWarnings = FALSE, recursive = TRUE)
 # Months used in the paper's regression analysis (at least four clusters)
 months <- c("10-2020", "11-2020", "12-2020", "1-2021", "12-2021", "1-2022", "2-2022")
 n_folds <- 5
-n_repeats <- 3
+n_repeats <- 10
 rf_grid <- expand_grid(min.node.size = c(10, 100, 500, 2000), mtry = c(2, 4))
 n_threads <- max(1, parallel::detectCores() - 1)
-set.seed(2024)
+# Each month uses its own seed (seed_base + position in months), so its results do
+# not depend on which other months are run
+seed_base <- 2024
 
 covariates <- c("mob_per_pop_within_diff", "mob_per_pop_between", "imd_per10_diff",
                 "pop_density_per1000_diff", "prop_diff", "distance_km_per100", "is_neighbour")
-# Distance, shared boundary and between-LTLA mobility are strongly correlated
-# (Tables A.1-A.7), so they are also permuted together
-importance_groups <- c(as.list(setNames(covariates, covariates)),
-                       list(spatial_and_mobility_between = c("distance_km_per100", "is_neighbour",
-                                                             "mob_per_pop_between")))
 
 # ------------------------------------------------------------------------------
 # DATA: one row per LTLA pair, built as in run_plot_R2.R
@@ -104,9 +107,11 @@ build_pair_data <- function(mmyy_input){
 # ------------------------------------------------------------------------------
 # MODELS: each takes training data and returns a function predicting S_ij
 # ------------------------------------------------------------------------------
-fit_lm <- function(dat){
-  m <- lm(reformulate(covariates, "prob"), data = dat)
-  function(newdata) as.numeric(predict(m, newdata))
+make_fit_lm <- function(covs = covariates){
+  function(dat){
+    m <- lm(reformulate(covs, "prob"), data = dat)
+    function(newdata) as.numeric(predict(m, newdata))
+  }
 }
 
 gam_formula <- prob ~ s(mob_per_pop_within_diff) + s(mob_per_pop_between) + s(imd_per10_diff) +
@@ -118,10 +123,11 @@ fit_gam <- function(dat){
   function(newdata) as.numeric(predict(m, newdata, type = "response"))
 }
 
-make_fit_rf <- function(min.node.size, mtry, num.trees = 500){
+make_fit_rf <- function(min.node.size, mtry, covs = covariates, num.trees = 500){
   function(dat){
-    m <- ranger(reformulate(covariates, "prob"), data = dat, num.trees = num.trees,
-                min.node.size = min.node.size, mtry = mtry, num.threads = n_threads, seed = 1)
+    m <- ranger(reformulate(covs, "prob"), data = dat, num.trees = num.trees,
+                min.node.size = min.node.size, mtry = min(mtry, length(covs)),
+                num.threads = n_threads, seed = 1)
     function(newdata) predict(m, newdata, num.threads = n_threads)$predictions
   }
 }
@@ -129,7 +135,7 @@ make_fit_rf <- function(min.node.size, mtry, num.trees = 500){
 r_squared <- function(y, y_hat) 1 - sum((y - y_hat)^2)/sum((y - mean(y))^2)
 
 # ------------------------------------------------------------------------------
-# CROSS-VALIDATION AND PERMUTATION IMPORTANCE
+# CROSS-VALIDATION
 # ------------------------------------------------------------------------------
 make_splits <- function(dat, scheme){
   if(scheme == "node"){
@@ -146,32 +152,16 @@ make_splits <- function(dat, scheme){
   }
 }
 
-# Out-of-fold R squared, plus the drop in out-of-fold R squared when a covariate
-# (or group of covariates) is permuted in the test pairs
-cross_validate <- function(dat, splits, fit, do_importance = FALSE){
+# R squared of the out-of-fold predictions, pooled over folds
+cross_validate <- function(dat, splits, fit){
   y <- c()
   y_hat <- c()
-  y_perm <- setNames(vector("list", length(importance_groups)), names(importance_groups))
   for(s in splits){
     predict_fn <- fit(dat[s$train, ])
-    test <- dat[s$test, ]
-    y <- c(y, test$prob)
-    y_hat <- c(y_hat, predict_fn(test))
-    if(do_importance){
-      for(g in names(importance_groups)){
-        permuted <- test
-        idx <- sample(nrow(test))
-        permuted[importance_groups[[g]]] <- test[idx, importance_groups[[g]]]
-        y_perm[[g]] <- c(y_perm[[g]], predict_fn(permuted))
-      }
-    }
+    y <- c(y, dat$prob[s$test])
+    y_hat <- c(y_hat, predict_fn(dat[s$test, ]))
   }
-  r2 <- r_squared(y, y_hat)
-  importance <- if(do_importance){
-    tibble(covariate = names(importance_groups),
-           r2_drop = r2 - sapply(y_perm, r_squared, y = y))
-  } else NULL
-  list(r2 = r2, importance = importance)
+  r_squared(y, y_hat)
 }
 
 # ------------------------------------------------------------------------------
@@ -202,8 +192,6 @@ ale <- function(predict_fn, dat, x, n_bins = 20){
 # ------------------------------------------------------------------------------
 # RUN
 # ------------------------------------------------------------------------------
-cv_schemes <- c("node", "random")
-
 fit_results <- list()
 tuning_results <- list()
 importance_results <- list()
@@ -211,6 +199,7 @@ ale_results <- list()
 lm_coefficients <- list()
 for(mmyy_input in months){
   message("Month: ", mmyy_input)
+  set.seed(seed_base + match(mmyy_input, months))
   dat <- build_pair_data(mmyy_input)
   lm_coefficients[[mmyy_input]] <- tibble(month = mmyy_input, covariate = covariates,
                                           lm_coefficient = coef(lm(reformulate(covariates, "prob"), data = dat))[-1])
@@ -219,40 +208,43 @@ for(mmyy_input in months){
   tuning_splits <- make_splits(dat, "node")
   tuning <- rf_grid %>%
     mutate(r2_cv_node = map2_dbl(min.node.size, mtry, ~ cross_validate(
-      dat, tuning_splits, make_fit_rf(.x, .y, num.trees = 300))$r2),
+      dat, tuning_splits, make_fit_rf(.x, .y, num.trees = 300))),
       month = mmyy_input)
   tuning_results[[mmyy_input]] <- tuning
   best <- slice_max(tuning, r2_cv_node, n = 1, with_ties = FALSE)
   message("  RF tuned: min.node.size = ", best$min.node.size, ", mtry = ", best$mtry)
-  models <- list(Linear = fit_lm, GAM = fit_gam, RF = make_fit_rf(best$min.node.size, best$mtry))
+  make_fit <- list(Linear = function(covs) make_fit_lm(covs),
+                   GAM = function(covs) fit_gam,
+                   RF = function(covs) make_fit_rf(best$min.node.size, best$mtry, covs))
 
-  # The same fold assignments are used for every model
-  splits <- list()
-  for(scheme in cv_schemes){
-    for(r in seq_len(if(scheme == "random") 1 else n_repeats)){
-      splits[[length(splits) + 1]] <- list(scheme = scheme, repeat_id = r, splits = make_splits(dat, scheme))
-    }
-  }
+  # The same fold assignments are used for every model and every dropped covariate
+  node_splits <- lapply(seq_len(n_repeats), function(r) make_splits(dat, "node"))
+  random_splits <- make_splits(dat, "random")
 
-  for(model_name in names(models)){
-    fit <- models[[model_name]]
+  for(model_name in names(make_fit)){
+    message("  ", model_name)
+    fit <- make_fit[[model_name]](covariates)
     predict_fn <- fit(dat)
+    r2_node <- sapply(node_splits, function(sp) cross_validate(dat, sp, fit))
     fit_results[[length(fit_results) + 1]] <- tibble(
-      month = mmyy_input, model = model_name, scheme = "in_sample", repeat_id = 1,
-      n_pairs = nrow(dat), r2 = r_squared(dat$prob, predict_fn(dat)))
-    for(s in splits){
-      cv <- cross_validate(dat, s$splits, fit, do_importance = s$scheme != "random")
-      fit_results[[length(fit_results) + 1]] <- tibble(
-        month = mmyy_input, model = model_name, scheme = s$scheme, repeat_id = s$repeat_id,
-        n_pairs = nrow(dat), r2 = cv$r2)
-      if(!is.null(cv$importance)){
-        importance_results[[length(importance_results) + 1]] <- cv$importance %>%
-          mutate(month = mmyy_input, model = model_name, scheme = s$scheme, repeat_id = s$repeat_id)
+      month = mmyy_input, model = model_name, n_pairs = nrow(dat),
+      scheme = c("in_sample", rep("node", n_repeats), "random"),
+      repeat_id = c(1, seq_len(n_repeats), 1),
+      r2 = c(r_squared(dat$prob, predict_fn(dat)), r2_node, cross_validate(dat, random_splits, fit)))
+
+    if(model_name %in% c("Linear", "RF")){
+      # Drop-column importance: refit without each covariate on the same folds
+      for(x in covariates){
+        fit_without <- make_fit[[model_name]](setdiff(covariates, x))
+        r2_without <- sapply(node_splits, function(sp) cross_validate(dat, sp, fit_without))
+        importance_results[[length(importance_results) + 1]] <- tibble(
+          month = mmyy_input, model = model_name, covariate = x, repeat_id = seq_len(n_repeats),
+          r2_full = r2_node, r2_without = r2_without, r2_drop = r2_node - r2_without)
       }
-    }
-    for(x in covariates){
-      ale_results[[length(ale_results) + 1]] <- ale(predict_fn, dat, x) %>%
-        mutate(month = mmyy_input, model = model_name, covariate = x)
+      for(x in covariates){
+        ale_results[[length(ale_results) + 1]] <- ale(predict_fn, dat, x) %>%
+          mutate(month = mmyy_input, model = model_name, covariate = x)
+      }
     }
   }
 }
@@ -267,9 +259,9 @@ fit_summary <- fit_df %>%
   group_by(month, model, scheme) %>%
   summarise(r2_mean = mean(r2), r2_sd = sd(r2), n_repeats = n(), .groups = "drop")
 importance_summary <- importance_df %>%
-  group_by(month, model, scheme, covariate) %>%
+  group_by(month, model, covariate) %>%
   summarise(r2_drop_mean = mean(r2_drop), r2_drop_sd = sd(r2_drop), .groups = "drop")
-# Does each flexible model agree with the sign of the linear coefficient?
+# Does the random forest agree with the sign of the linear coefficient?
 # Direction = sign of the ALE change between the 10th and 90th percentile of the covariate
 direction_df <- ale_df %>%
   group_by(month, model, covariate) %>%
@@ -282,13 +274,13 @@ direction_df <- ale_df %>%
 write_csv(fit_df, file.path(out_dir, "ml_model_fit.csv"))
 write_csv(fit_summary, file.path(out_dir, "ml_model_fit_summary.csv"))
 write_csv(tuning_df, file.path(out_dir, "ml_rf_tuning.csv"))
-write_csv(importance_df, file.path(out_dir, "ml_permutation_importance.csv"))
-write_csv(importance_summary, file.path(out_dir, "ml_permutation_importance_summary.csv"))
+write_csv(importance_df, file.path(out_dir, "ml_dropcolumn_importance.csv"))
+write_csv(importance_summary, file.path(out_dir, "ml_dropcolumn_importance_summary.csv"))
 write_csv(ale_df, file.path(out_dir, "ml_ale.csv"))
 write_csv(direction_df, file.path(out_dir, "ml_effect_direction.csv"))
 
 # Plots (marked as preliminary unless MOBILITY_SYNTHETIC=FALSE)
 source("src/R/plot_sensitivity_ml.R")
 
-print(fit_summary, n = Inf)
+print(fit_summary %>% filter(scheme == "node"), n = Inf)
 print(direction_df %>% count(model, same_direction_as_lm))
