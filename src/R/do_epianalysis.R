@@ -162,7 +162,7 @@ do_epianalysis <- function(mmyy, maxIters){
     dat <- dat %>%
       mutate(imd_per10_diff = abs(imd_per10_1 - imd_per10_2),
              pop_density_per1000_diff = abs(pop_density_per1000_1 - pop_density_per1000_2),
-             prop_diff = log(abs(prop1 - prop2)),
+             prop_diff = abs(prop1 - prop2),
              mob_per_pop_within_diff = abs(mob_per_pop_within1 - mob_per_pop_within2))
     
     # First try models in R (lots of zeroes in the outcome)

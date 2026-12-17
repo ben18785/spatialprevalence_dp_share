@@ -26,7 +26,7 @@ covariate_labels <- c(
   mob_per_pop_between = "Average mobility per capita between the LTLAs (monthly trips per capita)",
   imd_per10_diff = "Absolute difference in IMD levels (scaled by 10)",
   pop_density_per1000_diff = "Absolute difference in population density (1000 people per square kilometer)",
-  prop_diff = "Logged absolute difference in the proportion of people over 64 years",
+  prop_diff = "Absolute difference in the proportion of people over 64 years",
   distance_km_per100 = "Distance between the centroids of the LTLAs (100 km)",
   is_neighbour = "Shared boundary indicator (1:Yes)")
 covariate_colours <- setNames(c("#028090", "#0d3b66", "#dc0073", "black", "#d1ac00", "#d45113", "#813405"),

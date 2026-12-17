@@ -94,7 +94,7 @@ build_pair_data <- function(mmyy_input){
               mob_per_pop_between,
               imd_per10_diff = abs(imd1/10 - imd2/10),
               pop_density_per1000_diff = abs(pop_density1/1000 - pop_density2/1000),
-              prop_diff = log(abs(prop1 - prop2)),
+              prop_diff = abs(prop1 - prop2),
               distance_km_per100 = distance_m/1000/100,
               is_neighbour)
   stopifnot(nrow(dat) == nrow(prob))

@@ -51,10 +51,6 @@ results_df <- do.call("rbind", results_list) %>%
          month_year = as.Date(paste("01", month_year, sep = "-"), format = "%d-%m-%Y")) %>%
   na.omit()
 
-# Divide log prop diff by 10, so that the coefficient corresponds to a ten percent increase
-results_df <- results_df %>%
-  mutate(estimate = ifelse(covariate == "prop_diff", estimate/10, estimate))
-
 # Save the number of clusters each month
 n_clusters_df <- do.call("rbind", n_clusters_list) %>%
   mutate(month_year = as.Date(paste("01", month_year, sep = "-"), format = "%d-%m-%Y"))
@@ -75,7 +71,7 @@ per capita)",
                                           "Average mobility per capita between the LTLAs (monthly trips per capita)",
                                           "Absolute difference in IMD levels (scaled by 10)",
                                           "Absolute difference in population density (1000 people per square kilometer)",
-                                          "Logged absolute difference in the proportion of people over 64 years (10% change)",
+                                          "Absolute difference in the proportion of people over 64 years",
                                           "Distance between the centroids of the LTLAs (100 km)",
                                           "Shared boundary indicator (1:Yes)"),
                   levels = c("(Intercept)",
@@ -118,7 +114,7 @@ per capita)" = "#028090",
                                 "Average mobility per capita between the LTLAs (monthly trips per capita)" = "#0d3b66",
                                 "Absolute difference in IMD levels (scaled by 10)" = "#dc0073",
                                 "Absolute difference in population density (1000 people per square kilometer)" = "black",
-                                "Difference between proportion of people older than 64 years (10% change)" = "#d1ac00",
+                                "Absolute difference in the proportion of people over 64 years" = "#d1ac00",
                                 "Distance between the centroids of the LTLAs (100 km)" = "#d45113",
                                 "Shared boundary indicator (1:Yes)" = "#813405")) +
   guides(color = guide_legend(nrow = 4)) +
